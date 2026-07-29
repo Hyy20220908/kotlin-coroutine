@@ -108,6 +108,59 @@ class BadActivity : AppCompatActivity() {
 **底层是怎么实现的？** 一棵 **Job 树**。每个 Job 持有父 Job 的引用，父 Job 持有所有子 Job 的列表。取消一个 Job 时，它先取消自己，再递归取消所有子 Job——这就是"爹死子亡"的物理实现。`coroutineScope` 和 `supervisorScope` 的区别，底层只是子 Job 的类型不同（前者孩子的失败会传播给父，后者不会），但"父子引用"这棵树的结构是一样的。
 
 所以这一章的终极认知：**结构化并发不是 Kotlin 协程的一个功能，是它的世界观。** 它回答的是"并发任务的生命周期该由谁负责"这个根本问题，答案是——由代码的结构负责，而不是由程序员的记性负责。
+
+---
+
+**再往下钻一层：JobSupport 的源码结构。** 打开 `JobSupport`（kotlinx.coroutines 1.10.x），你会看到 Job 树的物理实现：
+
+```kotlin
+// JobSupport 的关键字段（人话版）
+public abstract class JobSupport : Job {
+    private val _parentHandle: ParentHandle?   // 指向父 Job 的句柄
+    private val _state: AtomicRef<State>        // 当前状态（含子 Job 列表）
+
+    // 状态是一个密封类，活跃状态持有一个子 Job 列表
+    private class Active(val list: NodeList) : State
+    // NodeList 是一个链表，存所有子 Job 的 ChildHandle
+}
+```
+
+**父子关系是怎么建立的？** 当你 `launch` 一个子协程时，`JobSupport.attachChild()` 被调用，它做两件事：往父 Job 的 `NodeList` 里塞一个 `ChildHandle`（父知道有这个子），同时给子 Job 设置 `_parentHandle`（子知道爹是谁）。**双向引用，一棵树就这么长出来了。**
+
+**取消是怎么递归的？** 看 `JobSupport.cancelInternal()` 的主干：
+
+```kotlin
+// cancelInternal 的人话版
+private fun cancelInternal(cause: Throwable?) {
+    // 1. 先把自己标记为取消中（Cancelling）
+    val state = makeCancelling(cause)
+    // 2. 遍历子 Job 列表，逐个取消（递归）
+    state.list.forEach { childHandle ->
+        childHandle.job.cancel(cause)   // 子 Job 也调 cancelInternal → 递归
+    }
+    // 3. 等所有子 Job 都收尾完，自己才进入 Cancelled
+}
+```
+
+这就是"爹死子亡"的精确实现：**父取消 → 遍历子列表 → 每个子递归取消 → 子的子也取消 → 整棵树自顶向下全部取消。** 没有孤儿，因为每个子都被父的列表拽着。
+
+**`SupervisorJobImpl` 和普通 Job 的唯一差别**，就一行：
+
+```kotlin
+// 普通 Job（JobSupport）
+override fun childCancelled(cause: Throwable): Boolean {
+    // 孩子失败 → 我也取消 → 全家陪葬
+    return cancelImpl(cause)
+}
+
+// SupervisorJobImpl
+override fun childCancelled(cause: Throwable): Boolean {
+    // 孩子失败 → 我不认 → 返回 false，不取消
+    return false
+}
+```
+
+**`childCancelled` 是"孩子失败是否上报给我"的开关。** 普通 Job 里它会触发 `cancelImpl`（父取消，连带全家）；SupervisorJob 里它直接返回 `false`（父不取消）。**所谓 Supervisor，就是把这一个方法的返回值从"取消"改成"不认"，其余结构（父子引用、取消下传）一模一样。** 看懂这一行，你就看懂了 SupervisorJob 的全部本质。
 :::
 
 ::: myth
