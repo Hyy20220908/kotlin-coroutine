@@ -1,9 +1,19 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <title>协程知识体系 - 打印版</title>
+  <title>鍗忕▼鐭ヨ瘑浣撶郴 - 鎵撳嵃鐗?/title>
   <style>
+    :root {
+      --vp-c-bg: #ffffff;
+      --vp-c-bg-soft: #f6f6f7;
+      --vp-c-bg-mute: #e3e3e5;
+      --vp-c-text-1: #213547;
+      --vp-c-text-2: #476582;
+      --vp-c-text-3: #90a4b7;
+      --vp-c-divider: #e2e2e3;
+      --vp-c-brand: #646cff;
+    }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; line-height: 1.6; }
     h1 { page-break-before: always; border-bottom: 2px solid #333; padding-bottom: 10px; }
     h1:first-child { page-break-before: avoid; }
@@ -27,9 +37,9 @@
   </style>
 </head>
 <body>
-  <h1>协程知识体系</h1>
-  <p><strong>一份目标超越市面所有 Kotlin 协程书籍的讲解资料</strong></p>
-  <p>本打印版包含全部 15 章 + 3 个附录。建议在浏览器中打开，使用"打印为 PDF"功能导出。</p>
+  <h1>鍗忕▼鐭ヨ瘑浣撶郴</h1>
+  <p><strong>涓€浠界洰鏍囪秴瓒婂競闈㈡墍鏈?Kotlin 鍗忕▼涔︾睄鐨勮瑙ｈ祫鏂?/strong></p>
+  <p>鏈墦鍗扮増鍖呭惈鍏ㄩ儴 15 绔?+ 3 涓檮褰曘€傚缓璁湪娴忚鍣ㄤ腑鎵撳紑锛屼娇鐢?鎵撳嵃涓?PDF"鍔熻兘瀵煎嚭銆?/p>
   <hr>
 
 <div style="position:relative;" class="vp-doc _ch01-why-coroutines" data-v-39a288b8><div><h1 id="第-1-章-为什么需要协程" tabindex="-1">第 1 章 为什么需要协程 <a class="header-anchor" href="#第-1-章-为什么需要协程" aria-label="Permalink to &quot;第 1 章 为什么需要协程&quot;">​</a></h1><blockquote><p><strong>本章回答的问题</strong>：Android 异步编程到底难在哪？协程解决了什么、没解决什么？</p></blockquote><p>在学会&quot;怎么用&quot;之前，先把&quot;为什么要有&quot;钉死。这一章不讲协程的任何一个 API，只讲它出现之前的世界有多难受，以及它到底改变了什么。读完这章你应该能自己回答：协程省掉的到底是什么，以及什么东西它一分都省不了。</p><div class="layer-block layer-l1"><p class="layer-title">L1 · 直觉层</p><h2 id="l1-直觉层-餐厅里唯一的收银员" tabindex="-1">L1 直觉层：餐厅里唯一的收银员 <a class="header-anchor" href="#l1-直觉层-餐厅里唯一的收银员" aria-label="Permalink to &quot;L1 直觉层：餐厅里唯一的收银员&quot;">​</a></h2><p>想象一家餐厅，只有一个收银员。客人点完餐，后厨炒菜要 20 分钟。收银员有三种工作方式：</p><p><strong>方式一：亲自去后厨炒菜。</strong> 客人点完餐，收银员撂下收银台，钻进后厨炒 20 分钟。这期间排队的人全堵死，没人能点餐，队伍排出店门，场面失控。——这就是<strong>主线程阻塞</strong>：Android 的主线程就是那个收银员，它一旦亲自去干耗时活（网络请求、读数据库），整个界面冻结，5 秒无响应系统就弹 ANR 对话框，劝用户杀你的 App。</p><p><strong>方式二：留电话，炒好了打电话通知。</strong> 收银员把单子递给后厨，留下客人的电话，回来继续收银。菜好了，后厨打电话，客人回来取。——这是<strong>回调</strong>。问题在哪？一单生意要打好几个电话：登录成功打电话→拿到用户信息再打电话→拉到推荐流再打电话……单子一多，电话本乱成麻，&quot;这通电话是接着哪通电话的&quot;全靠人肉记忆。更糟的是：客人中途退店了（页面销毁），后厨还在炒菜，电话还在打——没人通知后厨&quot;别炒了&quot;。</p><p><strong>方式三：点完餐，客人拿到一张取餐票，票上写着&quot;下一步该干嘛&quot;。</strong> 收银员照常收银，后厨炒完菜，按票上的指示直接推进下一步。客人就算中途离开，票一撕，整条流水线自动停工。——这张票就是<strong>协程</strong>。它不改变&quot;菜要炒 20 分钟&quot;这个事实，它改变的是：<strong>等待期间，收银员该干嘛干嘛，而且整条流水线自带&quot;取消&quot;机制。</strong></p><p>记住这个画面：协程不是让菜炒得更快，是让收银员不再被等待绑架。</p></div><div class="layer-block layer-l2"><p class="layer-title">L2 · 机制层</p><h2 id="l2-机制层-旧世界的三笔账" tabindex="-1">L2 机制层：旧世界的三笔账 <a class="header-anchor" href="#l2-机制层-旧世界的三笔账" aria-label="Permalink to &quot;L2 机制层：旧世界的三笔账&quot;">​</a></h2><p><strong>先看回调地狱的真实长相。</strong> 一个最普通的 App 流程：登录 → 拿用户信息 → 拉推荐流。用回调写出来（Retrofit 1.x 时代的真实画风）：</p><div class="language-kotlin vp-adaptive-theme"><button title="Copy Code" class="copy"></button><span class="lang">kotlin</span><pre class="shiki shiki-themes github-light github-dark vp-code" tabindex="0"><code><span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">api.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0;">login</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">(user, pwd).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0;">enqueue</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583;">object</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;"> : </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0;">Callback</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">&lt;</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0;">LoginResp</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8;">&gt; {</span></span>
