@@ -1,0 +1,14 @@
+{
+  "name": "coroutine-book",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs:dev": "vitepress dev",
+    "docs:build": "vitepress build",
+    "docs:preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.3",
+    "markdown-it-container": "^4.0.0"
+  }
+}

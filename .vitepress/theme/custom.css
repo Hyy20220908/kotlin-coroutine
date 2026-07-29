@@ -1,0 +1,60 @@
+/* 三层穿透容器 + 双栏目样式（适配明暗两套主题） */
+
+.layer-block {
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin: 18px 0;
+  border: 1px solid;
+}
+
+.layer-block .layer-title {
+  font-weight: 600;
+  font-size: 14px;
+  margin: 0 0 8px 0;
+  letter-spacing: 0.02em;
+}
+
+/* L1 直觉层：绿 */
+.layer-l1 {
+  background: rgba(99, 153, 34, 0.08);
+  border-color: rgba(99, 153, 34, 0.35);
+}
+.layer-l1 .layer-title { color: #3b6d11; }
+html.dark .layer-l1 .layer-title { color: #97c459; }
+
+/* L2 机制层：琥珀 */
+.layer-l2 {
+  background: rgba(186, 117, 23, 0.08);
+  border-color: rgba(186, 117, 23, 0.35);
+}
+.layer-l2 .layer-title { color: #854f0b; }
+html.dark .layer-l2 .layer-title { color: #ef9f27; }
+
+/* L3 本质层：紫 */
+.layer-l3 {
+  background: rgba(83, 74, 183, 0.08);
+  border-color: rgba(83, 74, 183, 0.35);
+}
+.layer-l3 .layer-title { color: #3c3489; }
+html.dark .layer-l3 .layer-title { color: #afa9ec; }
+
+/* 误区解剖：珊瑚红 */
+.layer-myth {
+  background: rgba(216, 90, 48, 0.08);
+  border-color: rgba(216, 90, 48, 0.35);
+}
+.layer-myth .layer-title { color: #993c1d; }
+html.dark .layer-myth .layer-title { color: #f0997b; }
+
+/* 面试视角：蓝 */
+.layer-interview {
+  background: rgba(24, 95, 165, 0.08);
+  border-color: rgba(24, 95, 165, 0.35);
+}
+.layer-interview .layer-title { color: #0c447c; }
+html.dark .layer-interview .layer-title { color: #85b7eb; }
+
+/* Kotlin Playground 嵌入块间距 */
+.kotlin-playground {
+  margin: 16px 0;
+}
