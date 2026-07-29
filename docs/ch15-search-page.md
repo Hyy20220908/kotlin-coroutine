@@ -203,7 +203,7 @@ lifecycleScope.launch {
 <pre><code class="kotlin">import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 // 模拟网络请求
-suspend fun fakeSearch(q: String): List<String> {
+suspend fun fakeSearch(q: String): List&lt;String&gt; {
     delay(1000)   // 模拟网络耗时
     return listOf(q + " 结果1", q + " 结果2")
 }
