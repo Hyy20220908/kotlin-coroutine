@@ -70,6 +70,62 @@ flow {
 这就是那句"**Flow 的背压是免费的**"的精确含义：背压不是一个需要额外设计的机制，它是"emit 是挂起函数"这个事实的**自然推论**。挂起函数天生就是"调用方等被调方完成"，所以上游天生就等下游——背压是挂起语义白送的，一行额外代码都不用。
 
 **一句话讲透 RxJava 几十页文档的核心矛盾**：RxJava 的背压问题，根子是它的 push 模型让生产者和消费者脱了节（生产者自顾自地推）；Flow 用挂起函数把生产者和消费者重新拴在一起（生产者挂起等消费者），背压问题在模型层面就不存在了。这不是 Flow 比 RxJava 多了一个功能，是 Flow 选了一个从根上就没有这个问题的模型。
+
+---
+
+**再往下钻一层：SafeCollector 的 emit 挂起实现。** Flow 的"背压免费"不是口号，它的物理实现在 `SafeCollector`（kotlinx.coroutines 1.10.x）：
+
+```kotlin
+// SafeCollector 的人话版
+class SafeCollector<T>(private val collector: FlowCollector<T>) : FlowCollector<T> {
+    override suspend fun emit(value: T) {
+        // emit 是 suspend：调下游的 emit，下游没返回我就挂着
+        collector.emit(value)   // 下游处理完，这行才返回，我才能 emit 下一个
+    }
+}
+```
+
+**`emit` 是挂起函数，这是背压免费的全部秘密。** 上游 `emit(value)` 时，它调用下游的 `emit(value)`——这是一个挂起调用。下游的 `emit` 里如果是耗时操作（比如写数据库、更新 UI），上游这个 `emit` 就**挂在那儿等**，直到下游处理完返回。**上游生产下一个值的前提，是下游处理完了上一个**——生产速率被消费速率强制对齐，背压是 `emit` 挂起语义的自然推论，一行额外代码都没有。
+
+**`flowOn` 的通道融合（channelFlow）原理。** `flowOn(Dispatchers.IO)` 为什么"只改上游"？因为它在内部把 Flow 拆成了两段：
+
+```kotlin
+// flowOn 的人话版
+fun <T> Flow<T>.flowOn(context: CoroutineContext): Flow<T> = channelFlow {
+    // 上游：在一个新协程（用 context 指定的调度器）里 collect 原始 Flow
+    launch(context) {
+        this@flowOn.collect { value ->
+            send(value)   // 通过 Channel 发给下游
+        }
+    }
+    // 下游：channelFlow 的 block 在调用方的上下文里，从 Channel 收值
+    // 所以下游的线程由 collect 的协程决定，不受 flowOn 影响
+}
+```
+
+`flowOn` 把 Flow 转成了 `channelFlow`：**上游在一个新协程（用你指定的调度器）里跑，通过 Channel 把值发给下游；下游在 collect 的协程里收值。** 上游的线程由 `flowOn` 的参数决定，下游的线程由 `collect` 的协程决定——这就是"flowOn 只改上游不改下游"的物理实现。Channel 在这里是"线程边界"的桥梁。
+
+**`flatMapMerge` 的并发合并。** `map` 是"一个值变一个值"，`flatMapMerge` 是"一个值变成一个 Flow，并发地合并多个 Flow"：
+
+```kotlin
+// flatMapMerge 的人话版
+fun <T, R> Flow<T>.flatMapMerge(concurrency: Int = 16, transform: (T) -> Flow<R>): Flow<R> =
+    channelFlow {
+        val semaphore = Semaphore(concurrency)   // 并发度限制
+        this@flatMapMerge.collect { value ->
+            semaphore.acquire()                   // 拿到许可才启动新协程
+            launch {
+                try {
+                    transform(value).collect { send(it) }   // 并发地收集子 Flow
+                } finally {
+                    semaphore.release()
+                }
+            }
+        }
+    }
+```
+
+每个值被 `transform` 变成一个子 Flow，`flatMapMerge` 为每个子 Flow 启动一个协程**并发**收集（用信号量限制并发度，默认 16），结果通过 Channel 汇到下游。典型场景：并发请求多个接口合并结果（比如搜索页同时查多个源）。**它是"Flow 的并发原语"——把"一个流"展开成"多个并发流"再合并。**
 :::
 
 ::: myth
