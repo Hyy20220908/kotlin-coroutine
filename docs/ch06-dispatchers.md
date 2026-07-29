@@ -57,6 +57,60 @@ withContext(Dispatchers.IO) {
 **`Dispatchers.Main` 的真相：一次 `Handler.post`。** "切回主线程"听起来玄乎，底层朴素得很——`Dispatchers.Main` 的 `dispatch()` 方法，就是 `Handler(Looper.getMainLooper()).post { 恢复协程 }`。主线程的 Looper 循环不断从消息队列取消息执行，你的协程恢复体就是被 post 进去的一条消息。所以"协程在主线程跑"和"Handler.post 一个 Runnable"在机制上是同一回事，协程只是把它包装进了挂起/恢复的框架里。
 
 理解这两层真相的意义：**调度器不是魔法，是对线程池和消息队列的封装。** Default 是贴核数的计算池，IO 是共享池上的弹性配额，Main 是主线程消息队列。看穿了这三层，你对"协程在哪跑"就再没有任何黑盒。
+
+---
+
+**再往下钻一层：CoroutineScheduler 的任务窃取机制。** Default 和 IO 共享的那个池叫 `CoroutineScheduler`（kotlinx.coroutines 1.10.x），它的核心是一个**工作窃取（work-stealing）线程池**：
+
+```kotlin
+// CoroutineScheduler 的关键结构（人话版）
+class CoroutineScheduler {
+    val globalQueue: GlobalQueue              // 全局队列：新任务先进这里
+    val workers: Array<Worker>                // 工作线程数组（大小 = CPU 核数）
+
+    inner class Worker : Thread {
+        val localQueue: LocalQueue            // 每个 Worker 自己的本地队列
+        // Worker 干活时：先取本地队列 → 空了取全局队列 → 还空就"偷"别的 Worker 的本地队列
+    }
+}
+```
+
+**任务窃取是怎么回事？** 每个 Worker 线程有自己的本地队列（减少竞争），新任务先进全局队列，再被分配到某个 Worker 的本地队列。Worker 干活时的取任务顺序是：**先取自己本地队列 → 空了取全局队列 → 还空就从别的 Worker 的本地队列"偷"一半任务过来。** 这个"偷"字是精髓——它让闲的 Worker 主动去帮忙的 Worker 分担，整个池的负载自动均衡，不需要中心化的调度。
+
+**IO 的弹性配额是怎么实现的？** `Dispatchers.IO` 在这个共享池上加了一层"配额计数"：
+
+```kotlin
+// Dispatchers.IO 的人话版
+object IO : CoroutineDispatcher() {
+    private val elasticScheduler = CoroutineScheduler().apply {
+        // IO 的并发度上限 = max(64, CPU 核数)，且可以突破 Default 的核数限制
+        corePoolSize = CPU_COUNT
+        maxPoolSize = max(64, CPU_COUNT)   // 弹性上限
+    }
+}
+```
+
+当你往 IO 提交任务时，如果 Default 的 Worker 都在忙，IO 会**额外创建 Worker**（最多到 64），专门跑这些"多半在等"的任务。这些额外的 Worker 空闲时，也能通过任务窃取帮 Default 干活——**这就是"共享池 + 弹性配额"的物理实现**：不是两个池，是一个池上的两种配额策略。
+
+**`Main.immediate` 的 `isDispatchNeeded` 判断。** `Main` 和 `Main.immediate` 的差别，就在一个方法：
+
+```kotlin
+// Main 的 dispatch：无条件 post
+override fun dispatch(context: CoroutineContext, block: Runnable) {
+    handler.post(block)   // 不管你在哪，都排到主线程消息队列尾部
+}
+
+// Main.immediate 的 isDispatchNeeded + dispatch
+override fun isDispatchNeeded(context: CoroutineContext): Boolean {
+    // 已在主线程？不需要 dispatch（返回 false，直接执行）
+    return !isMainThread()
+}
+override fun dispatch(context: CoroutineContext, block: Runnable) {
+    handler.post(block)   // 不在主线程才 post
+}
+```
+
+`isDispatchNeeded` 是调度器的"是否需要切换"判断。`Main.immediate` 在这里做了优化：**已在主线程就返回 false（不用切，直接跑），不在主线程才 post。** 这一行判断，省掉了"已在主线程还白排一次队"的浪费——这就是第 12 章说的"Main.immediate 的已在主线程就不再排队优化"的源码实现。
 :::
 
 ::: myth
