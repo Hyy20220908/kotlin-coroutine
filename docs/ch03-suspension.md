@@ -19,9 +19,80 @@
 
 所以"阻塞"和"挂起"的分界线只有一条：**等待期间，机器归谁。** 抱着机器死等，是阻塞；存档放手把机器让出来，是挂起。协程里那个"到点叫你回来"的闹钟功能（后面你会认识它叫 `delay`），做的事情就是：登记一个闹钟 → 存档 → 把线程还回去 → 闹钟响了 → 读档继续。
 
-读完这层，你脑子里应该留下一个画面："挂起"是一个主动动作——**存档、放手、走人**，而不是一种被动的"等待"。这个画面，直接放给你看——点播放，或者单步跟着走一遍，盯住三件事：状态机的 label、协程 A 什么时候离开线程、恢复时落在了哪个线程上：
+读完这层，你脑子里应该留下一个画面："挂起"是一个主动动作——**存档、放手、走人**，而不是一种被动的"等待"。这个画面，用一张流程图钉死：
 
-<SuspendResumeDemo />
+<svg viewBox="0 0 800 280" xmlns="http://www.w3.org/2000/svg" style="max-width: 100%; height: auto; background: var(--vp-c-bg-soft); border-radius: 8px; padding: 16px;">
+  <defs>
+    <marker id="arrowhead" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <polygon points="0 0, 10 3, 0 6" fill="var(--vp-c-text-2)" />
+    </marker>
+  </defs>
+  
+  <!-- 标题 -->
+  <text x="400" y="30" text-anchor="middle" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">挂起与恢复的完整流程</text>
+  
+  <!-- 步骤 1: 协程运行 -->
+  <rect x="50" y="60" width="140" height="60" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="120" y="85" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">1. 协程运行</text>
+  <text x="120" y="105" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">线程 1 上执行</text>
+  
+  <!-- 箭头 1→2 -->
+  <line x1="190" y1="90" x2="230" y2="90" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead)"/>
+  
+  <!-- 步骤 2: 遇到挂起点 -->
+  <rect x="230" y="60" width="140" height="60" rx="8" fill="#f59e0b" opacity="0.15" stroke="#f59e0b" stroke-width="2"/>
+  <text x="300" y="85" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">2. 遇到挂起点</text>
+  <text x="300" y="105" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">delay(1000)</text>
+  
+  <!-- 箭头 2→3 -->
+  <line x1="370" y1="90" x2="410" y2="90" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead)"/>
+  
+  <!-- 步骤 3: 存档 -->
+  <rect x="410" y="60" width="140" height="60" rx="8" fill="#8b5cf6" opacity="0.15" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="480" y="85" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">3. 存档</text>
+  <text x="480" y="105" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">label=1, 变量入状态机</text>
+  
+  <!-- 箭头 3→4 -->
+  <line x1="550" y1="90" x2="590" y2="90" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead)"/>
+  
+  <!-- 步骤 4: 放手 -->
+  <rect x="590" y="60" width="140" height="60" rx="8" fill="#ef4444" opacity="0.15" stroke="#ef4444" stroke-width="2"/>
+  <text x="660" y="85" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">4. 放手</text>
+  <text x="660" y="105" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">返回哨兵, 线程释放</text>
+  
+  <!-- 中间状态: 线程自由 -->
+  <rect x="230" y="150" width="320" height="50" rx="8" fill="var(--vp-c-bg)" stroke="var(--vp-c-divider)" stroke-width="1.5" stroke-dasharray="5,5"/>
+  <text x="390" y="172" text-anchor="middle" font-size="12" font-weight="600" fill="var(--vp-c-text-1)">线程 1 自由了 → 去执行其他协程</text>
+  <text x="390" y="190" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">状态机躺在堆里, 闹钟倒计时中…</text>
+  
+  <!-- 箭头 4→5 (向下) -->
+  <line x1="660" y1="120" x2="660" y2="175" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <line x1="660" y1="175" x2="550" y2="175" stroke="var(--vp-c-text-2)" stroke-width="2"/>
+  
+  <!-- 步骤 5: 闹钟响 -->
+  <rect x="50" y="220" width="140" height="50" rx="8" fill="#f59e0b" opacity="0.15" stroke="#f59e0b" stroke-width="2"/>
+  <text x="120" y="242" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">5. 闹钟响</text>
+  <text x="120" y="260" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">1秒到, 重新入队</text>
+  
+  <!-- 箭头 5→6 -->
+  <line x1="190" y1="245" x2="230" y2="245" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead)"/>
+  
+  <!-- 步骤 6: 读档恢复 -->
+  <rect x="230" y="220" width="140" height="50" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="300" y="242" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">6. 读档恢复</text>
+  <text x="300" y="260" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">线程 2 上, label=1 继续</text>
+  
+  <!-- 箭头 6→7 -->
+  <line x1="370" y1="245" x2="410" y2="245" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead)"/>
+  
+  <!-- 步骤 7: 执行完毕 -->
+  <rect x="410" y="220" width="140" height="50" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="480" y="242" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">7. 执行完毕</text>
+  <text x="480" y="260" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">协程结束</text>
+  
+  <!-- 关键提示 -->
+  <text x="620" y="245" text-anchor="start" font-size="11" fill="var(--vp-c-text-2)" font-style="italic">全程零线程阻塞</text>
+</svg>
 
 后面 L2、L3 会把这个画面拆成机制和源码，但如果你只带走一句话，就是这句。
 :::
