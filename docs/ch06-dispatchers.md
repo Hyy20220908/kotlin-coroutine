@@ -77,6 +77,59 @@ class CoroutineScheduler {
 
 **任务窃取是怎么回事？** 每个 Worker 线程有自己的本地队列（减少竞争），新任务先进全局队列，再被分配到某个 Worker 的本地队列。Worker 干活时的取任务顺序是：**先取自己本地队列 → 空了取全局队列 → 还空就从别的 Worker 的本地队列"偷"一半任务过来。** 这个"偷"字是精髓——它让闲的 Worker 主动去帮忙的 Worker 分担，整个池的负载自动均衡，不需要中心化的调度。
 
+<svg viewBox="0 0 800 420" xmlns="http://www.w3.org/2000/svg" style="max-width: 100%; height: auto; background: var(--vp-c-bg-soft); border-radius: 8px; padding: 16px;">
+  <defs>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <polygon points="0 0, 10 3, 0 6" fill="var(--vp-c-text-2)" />
+    </marker>
+  </defs>
+  
+  <text x="400" y="30" text-anchor="middle" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">CoroutineScheduler 任务窃取流程</text>
+  
+  <!-- 全局队列 -->
+  <rect x="280" y="60" width="240" height="60" rx="8" fill="#f59e0b" opacity="0.15" stroke="#f59e0b" stroke-width="2"/>
+  <text x="400" y="85" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">全局队列 (GlobalQueue)</text>
+  <text x="400" y="105" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">新任务先进这里</text>
+  
+  <!-- Worker 1 -->
+  <rect x="80" y="180" width="180" height="100" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="170" y="205" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Worker 1 (线程)</text>
+  <rect x="100" y="220" width="140" height="40" rx="4" fill="var(--vp-c-bg)" stroke="var(--vp-c-divider)" stroke-width="1"/>
+  <text x="170" y="237" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">本地队列</text>
+  <text x="170" y="252" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">任务 A, B, C</text>
+  
+  <!-- Worker 2 -->
+  <rect x="310" y="180" width="180" height="100" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="400" y="205" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Worker 2 (线程)</text>
+  <rect x="330" y="220" width="140" height="40" rx="4" fill="var(--vp-c-bg)" stroke="var(--vp-c-divider)" stroke-width="1"/>
+  <text x="400" y="237" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">本地队列</text>
+  <text x="400" y="252" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">任务 D, E</text>
+  
+  <!-- Worker 3 (空闲) -->
+  <rect x="540" y="180" width="180" height="100" rx="8" fill="#8b5cf6" opacity="0.15" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="630" y="205" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Worker 3 (线程)</text>
+  <rect x="560" y="220" width="140" height="40" rx="4" fill="var(--vp-c-bg)" stroke="var(--vp-c-divider)" stroke-width="1"/>
+  <text x="630" y="237" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">本地队列</text>
+  <text x="630" y="252" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">(空)</text>
+  
+  <!-- 箭头：全局队列 → Worker 本地队列 -->
+  <line x1="340" y1="120" x2="200" y2="180" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="400" y1="120" x2="400" y2="180" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="460" y1="120" x2="600" y2="180" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="270" y="145" text-anchor="middle" font-size="10" fill="var(--vp-c-text-2)">分配任务</text>
+  
+  <!-- 取任务顺序说明 -->
+  <rect x="80" y="320" width="640" height="80" rx="8" fill="var(--vp-c-bg)" stroke="var(--vp-c-divider)" stroke-width="1.5"/>
+  <text x="400" y="345" text-anchor="middle" font-size="12" font-weight="600" fill="var(--vp-c-text-1)">Worker 取任务顺序</text>
+  <text x="400" y="365" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">1️⃣ 先取自己本地队列 → 2️⃣ 空了取全局队列 → 3️⃣ 还空就"偷"别的 Worker 的本地队列</text>
+  
+  <!-- 偷任务箭头 -->
+  <line x1="630" y1="280" x2="630" y2="310" stroke="#8b5cf6" stroke-width="2" stroke-dasharray="4,4" marker-end="url(#arr)"/>
+  <line x1="630" y1="310" x2="200" y2="310" stroke="#8b5cf6" stroke-width="2" stroke-dasharray="4,4"/>
+  <line x1="200" y1="310" x2="200" y2="280" stroke="#8b5cf6" stroke-width="2" stroke-dasharray="4,4" marker-end="url(#arr)"/>
+  <text x="415" y="305" text-anchor="middle" font-size="10" fill="#8b5cf6" font-weight="600">Worker 3 空闲 → 偷 Worker 1 的一半任务</text>
+</svg>
+
 **IO 的弹性配额是怎么实现的？** `Dispatchers.IO` 在这个共享池上加了一层"配额计数"：
 
 ```kotlin
