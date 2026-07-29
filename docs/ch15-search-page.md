@@ -40,7 +40,7 @@ class SearchRepository(
 
         // 缓存没有，走网络（第 12 章：超时 + 重试）
         val results = withTimeout(5000) {           // 第 12 章：超时
-            retry(times = 2, initialDelay = 500) {  // 第 12 章：指数退避重试
+            retry(times = 2, initialDelay = 500) {  // 第 12 章：指数退避重试（实现见 ch12）
                 api.search(query)
             }
         }
@@ -110,6 +110,19 @@ lifecycleScope.launch {
             .onEach { query -> viewModel.onQueryChange(query) }
             .collect()
     }
+}
+
+// textChanges() 的简单实现（callbackFlow 把回调转成 Flow）
+fun EditText.textChanges(): Flow<String> = callbackFlow {
+    val watcher = object : TextWatcher {
+        override fun afterTextChanged(s: Editable?) {
+            trySend(s.toString())   // 文本变化 → 发进 Flow
+        }
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+    }
+    addTextChangedListener(watcher)
+    awaitClose { removeTextChangedListener(watcher) }   // Flow 关闭时移除监听
 }
 
 lifecycleScope.launch {
