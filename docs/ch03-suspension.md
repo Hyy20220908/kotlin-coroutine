@@ -163,6 +163,69 @@ class LoadPageStateMachine(completion: Continuation<Page>) : ContinuationImpl(co
 **现在，"为什么 suspend 只能在协程或其他 suspend 函数里调用"不再需要背诵。** 调用 suspend 函数必须递一个 Continuation 进去。你的 Continuation 从哪来？要么你是 suspend 函数（编译器塞给你），要么你是协程构建器——`launch`/`async`/`runBlocking` 会调用 `startCoroutine`（kotlin.coroutines）亲手造出第一条 Continuation。顺着任何一条 suspend 调用链向上追，终点一定是某个构建器。**构建器是"普通世界"和"挂起世界"的边界，这不是语法限制，是因果链。**
 
 最后一句设计哲学，理解 Kotlin 协程的立身之本：给 JVM 加"可暂停的计算"有两条路线——Project Loom 选择在 JVM 层面做（虚拟线程，运行时保存/恢复栈），Kotlin 选择在编译器层面做（CPS 变换，把栈搬进堆上的对象）。前者要新版 JVM 配合，后者纯编译器魔法，所以同一套协程模型能跑在 Android 的老 ART、Kotlin/Native、Kotlin/JS 上。你现在写的每一行 suspend，都是这个选择的受益者。
+
+---
+
+**再往下钻一层：真实的字节码长什么样。** 上面那个 `LoadPageStateMachine` 是教学简化版，真实的编译产物更"丑"但逻辑一致。用 `javap -c` 反编译一个 suspend 函数，你会看到（关键片段，已注释）：
+
+```java
+// 真实字节码的人话版（loadPage 编译后）
+public final Object loadPage(Continuation<? super Page> $completion) {
+    // 1. 复用或新建状态机：如果 $completion 已经是本函数的状态机，直接复用（关键优化）
+    Object $continuation = $completion instanceof LoadPageStateMachine
+        ? $completion
+        : new LoadPageStateMachine($completion);
+
+    // 2. 从状态机里读 label 和局部变量
+    LoadPageStateMachine sm = (LoadPageStateMachine) $continuation;
+    Object result = sm.result;          // 上次挂起的返回值
+    int label = sm.label;               // 进度书签
+
+    // 3. 巨大的 switch(label)：跳到对应挂起点继续
+    switch (label) {
+        case 0:
+            sm.label = 1;                          // 先写书签
+            result = fetchUser(sm);                // 调下一个挂起函数
+            if (result == COROUTINE_SUSPENDED)     // 真挂起？
+                return COROUTINE_SUSPENDED;        // 返回哨兵，向上传
+            // 没挂起：fall through 到 case 1 继续
+        case 1:
+            User user = (User) result;             // 取回上次结果
+            sm.user = user;                        // 局部变量存进状态机
+            sm.label = 2;
+            result = fetchFeed(user, sm);
+            if (result == COROUTINE_SUSPENDED)
+                return COROUTINE_SUSPENDED;
+        case 2:
+            Feed feed = (Feed) result;
+            return render(feed);                   // 收尾，返回真实结果
+    }
+}
+```
+
+三个比简化版更真的细节：
+
+1. **状态机复用优化**：`$completion instanceof LoadPageStateMachine` 这行是关键——如果一个 suspend 函数在循环里被调多次，编译器**复用同一个状态机对象**，而不是每次 new 一个。这是性能优化，但也解释了为什么状态机类要设计成"可重置"的。
+2. **`sm.result` 字段**：真实状态机不只用 `label` 记进度，还用 `result` 字段存"上次挂起返回的值"。恢复时从 `result` 取回，这就是"读档"的物理实现。
+3. **fall-through 的 switch**：真实字节码用 `switch(label)` + fall-through，而不是简化版的 `when`。`label` 从 0 开始，每个挂起点 +1，恢复时直接跳到对应 case——这就是"从哪行继续"的底层答案。
+
+**`startCoroutine` 的完整调用链**（从 `launch` 到第一条 Continuation 的诞生）：
+
+```kotlin
+// 你写的
+scope.launch { block }
+
+// 内部调用链（kotlinx.coroutines 1.10.x）
+launch → StandaloneCoroutine.start(DEFAULT, block)
+       → block.startCoroutineCancellable(completion)
+       → createCoroutineUnintercepted(block, completion)   // 造第一条 Continuation
+       → intercepted()                                       // 包上调度器拦截
+       → resumeCancellableWith(Result.success(Unit))         // 触发第一次恢复
+```
+
+`createCoroutineUnintercepted` 是分水岭：它把你的 `block`（一个 suspend lambda）和 `completion`（协程的 Continuation）拼成第一条完整的 Continuation——**这就是"普通世界"和"挂起世界"的焊接点**。之后 `intercepted()` 给它包上调度器（第 14 章的拦截器），`resumeCancellableWith` 触发第一次执行——协程就此启动。
+
+**挂起点的判定规则**（编译器怎么知道哪里是挂起点）：编译器扫描 suspend 函数体，**凡是调用了另一个 suspend 函数的位置，就是潜在挂起点**。注意是"潜在"——是否真挂起，取决于被调函数那一刻是否返回 `COROUTINE_SUSPENDED`。比如 `getUserName()`（第 L2 节那个不挂起的例子）虽然顶着 suspend，但它体内没有真挂起点，所以编译器不会为它生成状态机（或生成一个永远走 case 0 的退化状态机）。**挂起点是编译期判定的，真挂起是运行期发生的**——这两个时间点别搞混。
 :::
 
 ::: myth
