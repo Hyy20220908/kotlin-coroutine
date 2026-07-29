@@ -127,6 +127,62 @@ lifecycleScope.launch {
 }
 ```
 
+**三层架构与数据流，一张图看全：**
+
+<svg viewBox="0 0 800 480" xmlns="http://www.w3.org/2000/svg" style="max-width: 100%; height: auto; background: var(--vp-c-bg-soft); border-radius: 8px; padding: 16px;">
+  <defs>
+    <marker id="arrowhead15" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <polygon points="0 0, 10 3, 0 6" fill="var(--vp-c-text-2)" />
+    </marker>
+  </defs>
+  
+  <text x="400" y="30" text-anchor="middle" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">搜索页三层架构与数据流</text>
+  
+  <!-- UI 层 -->
+  <rect x="80" y="60" width="640" height="100" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="400" y="85" text-anchor="middle" font-size="14" font-weight="600" fill="var(--vp-c-text-1)">UI 层 (Activity/Fragment)</text>
+  <text x="200" y="110" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">EditText 文本变化</text>
+  <text x="200" y="128" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">↓ debounce(300)</text>
+  <text x="600" y="110" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">repeatOnLifecycle 收集</text>
+  <text x="600" y="128" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">渲染 Idle/Loading/Success/Error</text>
+  
+  <!-- ViewModel 层 -->
+  <rect x="80" y="200" width="640" height="100" rx="8" fill="#f59e0b" opacity="0.15" stroke="#f59e0b" stroke-width="2"/>
+  <text x="400" y="225" text-anchor="middle" font-size="14" font-weight="600" fill="var(--vp-c-text-1)">ViewModel 层</text>
+  <text x="200" y="250" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">onQueryChange(query)</text>
+  <text x="200" y="268" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">searchJob?.cancel() 取消旧请求</text>
+  <text x="600" y="250" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">MutableStateFlow&lt;UiState&gt;</text>
+  <text x="600" y="268" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">viewModelScope.launch</text>
+  
+  <!-- 数据层 -->
+  <rect x="80" y="340" width="640" height="100" rx="8" fill="#8b5cf6" opacity="0.15" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="400" y="365" text-anchor="middle" font-size="14" font-weight="600" fill="var(--vp-c-text-1)">数据层 (Repository)</text>
+  <text x="200" y="390" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">缓存 (Mutex 保护)</text>
+  <text x="200" y="408" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">cache.get(query)</text>
+  <text x="600" y="390" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">网络 (withTimeout + retry)</text>
+  <text x="600" y="408" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)">api.search(query)</text>
+  
+  <!-- 数据流箭头：UI → ViewModel -->
+  <line x1="200" y1="160" x2="200" y2="200" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead15)"/>
+  <text x="220" y="180" text-anchor="start" font-size="10" fill="var(--vp-c-text-2)">用户输入</text>
+  
+  <!-- 数据流箭头：ViewModel → 数据层 -->
+  <line x1="200" y1="300" x2="200" y2="340" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead15)"/>
+  <text x="220" y="320" text-anchor="start" font-size="10" fill="var(--vp-c-text-2)">repo.search()</text>
+  
+  <!-- 数据流箭头：数据层 → ViewModel -->
+  <line x1="600" y1="340" x2="600" y2="300" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead15)"/>
+  <text x="620" y="320" text-anchor="start" font-size="10" fill="var(--vp-c-text-2)">返回结果</text>
+  
+  <!-- 数据流箭头：ViewModel → UI -->
+  <line x1="600" y1="200" x2="600" y2="160" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead15)"/>
+  <text x="620" y="180" text-anchor="start" font-size="10" fill="var(--vp-c-text-2)">StateFlow 状态</text>
+  
+  <!-- 取消箭头 -->
+  <line x1="400" y1="250" x2="400" y2="250" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,4"/>
+  <text x="400" y="290" text-anchor="middle" font-size="10" fill="#ef4444" font-weight="600">用户改输入 → searchJob?.cancel() → 旧请求在挂起点抛 CancellationException</text>
+</svg>
+
 **这六关是怎么闯过的，一张表对照：**
 
 | 关卡 | 用的原理 | 在哪章 |
