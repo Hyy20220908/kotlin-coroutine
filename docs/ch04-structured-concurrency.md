@@ -107,6 +107,54 @@ class BadActivity : AppCompatActivity() {
 
 **底层是怎么实现的？** 一棵 **Job 树**。每个 Job 持有父 Job 的引用，父 Job 持有所有子 Job 的列表。取消一个 Job 时，它先取消自己，再递归取消所有子 Job——这就是"爹死子亡"的物理实现。`coroutineScope` 和 `supervisorScope` 的区别，底层只是子 Job 的类型不同（前者孩子的失败会传播给父，后者不会），但"父子引用"这棵树的结构是一样的。
 
+<svg viewBox="0 0 800 400" xmlns="http://www.w3.org/2000/svg" style="max-width: 100%; height: auto; background: var(--vp-c-bg-soft); border-radius: 8px; padding: 16px;">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <polygon points="0 0, 10 3, 0 6" fill="var(--vp-c-text-2)" />
+    </marker>
+  </defs>
+  
+  <text x="400" y="30" text-anchor="middle" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">Job 树：父子引用与取消传播</text>
+  
+  <!-- 根 Job -->
+  <rect x="320" y="60" width="160" height="60" rx="8" fill="#8b5cf6" opacity="0.15" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="400" y="85" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">根 Job</text>
+  <text x="400" y="105" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">viewModelScope</text>
+  
+  <!-- 子 Job 1 -->
+  <rect x="120" y="180" width="140" height="60" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="190" y="205" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">子 Job 1</text>
+  <text x="190" y="225" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">launch { 请求A }</text>
+  
+  <!-- 子 Job 2 -->
+  <rect x="330" y="180" width="140" height="60" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="400" y="205" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">子 Job 2</text>
+  <text x="400" y="225" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">launch { 请求B }</text>
+  
+  <!-- 子 Job 3 -->
+  <rect x="540" y="180" width="140" height="60" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="610" y="205" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">子 Job 3</text>
+  <text x="610" y="225" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">launch { 请求C }</text>
+  
+  <!-- 父子引用箭头（根→子） -->
+  <line x1="360" y1="120" x2="220" y2="180" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="270" y="145" text-anchor="middle" font-size="10" fill="var(--vp-c-text-2)">父持有子列表</text>
+  
+  <line x1="400" y1="120" x2="400" y2="180" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrow)"/>
+  
+  <line x1="440" y1="120" x2="580" y2="180" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrow)"/>
+  
+  <!-- 子父引用箭头（子→根，虚线） -->
+  <line x1="220" y1="180" x2="360" y2="120" stroke="var(--vp-c-text-3)" stroke-width="1.5" stroke-dasharray="4,4" marker-end="url(#arrow)"/>
+  <text x="290" y="165" text-anchor="middle" font-size="10" fill="var(--vp-c-text-3)" font-style="italic">子持有父引用</text>
+  
+  <!-- 取消传播示例 -->
+  <rect x="120" y="300" width="560" height="70" rx="8" fill="#ef4444" opacity="0.1" stroke="#ef4444" stroke-width="2" stroke-dasharray="5,5"/>
+  <text x="400" y="325" text-anchor="middle" font-size="13" font-weight="600" fill="#ef4444">取消传播：根 Job 取消 → 递归取消所有子 Job</text>
+  <text x="400" y="345" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">viewModelScope.cancel() → 子 Job 1/2/3 全部取消 → 请求 A/B/C 全部中止</text>
+  <text x="400" y="362" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)" font-style="italic">爹死子亡，不留孤儿</text>
+</svg>
+
 所以这一章的终极认知：**结构化并发不是 Kotlin 协程的一个功能，是它的世界观。** 它回答的是"并发任务的生命周期该由谁负责"这个根本问题，答案是——由代码的结构负责，而不是由程序员的记性负责。
 
 ---
