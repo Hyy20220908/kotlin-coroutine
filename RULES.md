@@ -53,6 +53,7 @@
 - 每个示例必须标注预期输出或预期行为。
 - 危险写法用 ⚠️ 标注并解释后果（如吞掉 `CancellationException`）。
 - 示例优先用 Android 场景：Retrofit 请求、Room 查询、ViewModel/UI 状态。
+- 嵌入 Kotlin Playground 用 `<div class="kotlin-playground"><pre><code class="kotlin">…</code></pre></div>` HTML 块：**块内禁止任何空行**（Markdown 的 HTML 块遇空行截断，Vue 编译直接报错"Element is missing end tag"）。
 
 ## 6. 事实核查
 
