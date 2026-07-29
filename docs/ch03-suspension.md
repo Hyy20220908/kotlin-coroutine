@@ -2,51 +2,221 @@
 
 > **本章回答的问题**：suspend 到底发生了什么？
 
-本章是全书地基，也是写作调性的样板章。以下为三层结构与双栏目的形态演示。
+这是全书的地基。Kotlin 协程的一切——结构化并发、调度、取消、Flow——全部建立在"挂起"这一个机制之上。这一章读透了，后面每一章都是顺水推舟；这一章含糊过去，后面全是死记硬背。所以无论你从哪条路径进来，本章都值得放慢速度。
 
 ::: l1
-挂起 = 存档，恢复 = 读档。
+## L1 直觉层：存档、放手、走人
 
-线程阻塞是"人站在游戏机前不动"；挂起是"存档关机走人，机器给别人玩，下次读档接着来"。状态机对象就是存档文件，局部变量存进 Continuation，线程被完整释放。所以 delay(1000) 期间线程可以跑别的协程——不是"等待更高效"，是根本没有等待发生。
+想象你在玩一款单机游戏，打到一半，你妈喊你吃饭。你有三种选择：
+
+**选择一：人站在游戏机前不动。**"等我打完这一关！"游戏还在跑，但你人钉死在那儿，饭凉了，你妈火了。——这是**阻塞**。机器没闲着，但"你"这个执行者被独占，什么别的都干不了。
+
+**选择二：暂停、存档、关机，去吃饭。**游戏机让给你弟玩，你回来开机读档，从上次的地方接着打。——这是**挂起**。关键动作有三个：存档、放手、走人。注意，没有一个动作叫"等待"。
+
+**选择三：直接关机不存档。**回来从头打。——这是没有存档机制的下场，也是为什么挂起必须有个"存档文件"。
+
+这个类比里藏着协程最核心的一条认知：**存档是挂在"游戏"上的，不是挂在"游戏机"上的。** 你弟用同一台游戏机玩他自己的存档，互不干扰。协程就是"游戏进度 + 存档"，线程只是执行它的机器。这就是为什么一个线程能跑成千上万个协程——每个协程自带存档，轮到谁上线，读谁的档。
+
+所以"阻塞"和"挂起"的分界线只有一条：**等待期间，机器归谁。** 抱着机器死等，是阻塞；存档放手把机器让出来，是挂起。协程里那个"到点叫你回来"的闹钟功能（后面你会认识它叫 `delay`），做的事情就是：登记一个闹钟 → 存档 → 把线程还回去 → 闹钟响了 → 读档继续。
+
+读完这层，你脑子里应该留下一个画面："挂起"是一个主动动作——**存档、放手、走人**，而不是一种被动的"等待"。后面 L2、L3 会把这个画面拆成机制和源码，但如果你只带走一句话，就是这句。
 :::
 
 ::: l2
-挂起函数的三种结局：
+## L2 机制层：挂起函数的三种结局
 
-1. **真挂起**——碰到挂起点（如 delay），函数返回 COROUTINE_SUSPENDED，线程被释放；
-2. **直接返回**——没碰到挂起点，与普通函数调用毫无区别；
-3. **恢复后继续**——调度器稍后拿着存档（Continuation）从挂起点继续。
+这一节回答：**一个 suspend 函数被调用时，实际会发生什么？**
 
-核心事实：**suspend 不保证挂起**。
+答案出乎意料地朴素：只有三种结局。
+
+**结局一：直接返回——根本没挂起。**
+
+```kotlin
+suspend fun getUserName(): String {
+    return "小贺"   // 函数体里没有任何挂起操作
+}
+```
+
+这个函数虽然顶着 `suspend` 关键字，但执行过程和普通函数一模一样：进来、执行、返回，线程全程没动地方。IDE 甚至会提示你 `redundant suspend modifier`（多余的 suspend 修饰）——这个警告本身就是证据：**suspend 不保证挂起，它只保证"允许挂起"。**
+
+**结局二：真挂起——碰到挂起点，线程被释放。**
+
+函数体里调用了真正会挂起的函数（比如 `delay`、网络库的挂起请求），执行到那一行时：当前进度被打包成一个"存档对象"，函数向上返回一个特殊信号，线程当场解放，去干别的活。
+
+**结局三：恢复——调度器拿着存档回来。**
+
+挂起时协程把"剩余工作 + 唤醒条件"登记给了调度器（`delay` 登记的是定时唤醒；网络库登记的是响应到达唤醒）。条件满足后，调度器把这个存档重新扔进某个线程，从挂起的那一行继续执行。
+
+看一段把三种结局串起来的代码：
+
+```kotlin
+fun main() = runBlocking {
+    launch {
+        println("A：开始 @ ${Thread.currentThread().name}")
+        delay(1000)                                  // 挂起点：A 存档，线程解放
+        println("A：恢复 @ ${Thread.currentThread().name}")
+    }
+    launch {
+        println("B：开始 @ ${Thread.currentThread().name}")
+        delay(500)                                   // 挂起点：B 存档
+        println("B：恢复 @ ${Thread.currentThread().name}")
+    }
+    println("main：两个协程都已发射，我继续干别的")
+}
+```
+
+预期输出（注意顺序和时间）：
+
+```
+A：开始 @ main
+B：开始 @ main
+main：两个协程都已发射，我继续干别的
+B：恢复 @ main     ← 约 0.5 秒后
+A：恢复 @ main     ← 约 1 秒后
+```
+
+全程只有一个 `main` 线程在工作。A 挂起后，线程去启动了 B；B 挂起后，线程回到 main 继续打印；闹钟先后响了，B、A 依次读档。**这就是"一个线程跑多个协程"的现场。**
+
+两个必须记住的边界事实：
+
+1. **哪里算挂起点？** suspend 函数体内调用其他 suspend 函数的位置，都是"潜在挂起点"。是否真挂起，取决于被调函数那一刻是否真的挂——`delay` 会，上面那个 `getUserName` 不会。
+2. ⚠️ **恢复后不保证是原来的线程。** 上面例子里恰好都是 `main`（runBlocking 是单线程事件循环），但在 `Dispatchers.Default` 这类多线程调度器上，挂起前在 1 号线程、恢复后在 5 号线程是常态。推论：**挂起函数里不准依赖 ThreadLocal**——你在哪个线程这件事，挂起一次就可能作废。这个坑到第 5 章会展开，现在先记住结论。
 :::
 
 ::: l3
-suspend 不是修饰符，是编译器指令。编译器对 suspend 函数做 CPS 变换：多出一个隐藏的 Continuation 参数，返回值变成 Object 以容纳 COROUTINE_SUSPENDED 哨兵。
+## L3 本质层：编译器的两刀
 
-这解释了"为什么 suspend 只能在协程或另一个 suspend 函数里调用"：第一条 Continuation 只有协程构建器（launch/async/runBlocking）造得出来。
+这一节回答：**编译器对一个 suspend 函数到底做了什么手脚？** 理解了这节，L2 的所有"规则"都会变成"必然推论"。
+
+`suspend` 不是修饰符，是给编译器的指令。编译器收到指令后砍两刀。
+
+**第一刀：改签名。**
+
+你写的：
+
+```kotlin
+suspend fun getUser(id: String): User
+```
+
+编译后（人话版）：
+
+```kotlin
+fun getUser(id: String, completion: Continuation<User>): Any?
+```
+
+两处变化，每一处都有使命：
+
+- **尾巴上多一个隐藏参数 `Continuation`**——一份"完事之后怎么继续"的说明书，里面装着回调（结果给谁）和上下文（在哪个调度器、哪个 Job 下继续）。
+- **返回值变成 `Any?`**——因为它现在要装两种东西：正常结果（一个 `User`），或者一个特殊哨兵 `COROUTINE_SUSPENDED`（kotlin.coroutines.intrinsics），含义是"我挂起了，返回值还没生出来，别等了"。
+
+调用方拿到返回值先检查：是哨兵？说明函数没执行完，我自己也得跟着挂起，把哨兵继续向上传。哨兵就这样一级一级传回协程构建器，线程到此彻底释放。**挂起的传播，本质是这个哨兵沿调用链上传。**
+
+**第二刀：造状态机。**
+
+如果函数里只有一个挂起点，改签名就够了。但真实函数往往有多个挂起点、还有局部变量：
+
+```kotlin
+suspend fun loadPage(): Page {
+    val user = fetchUser()      // ← 挂起点 1
+    val feed = fetchFeed(user)  // ← 挂起点 2
+    return render(feed)
+}
+```
+
+挂起点 1 挂起时，`user` 还没生出来；挂起点 2 挂起时，`user` 必须被记住。线程的调用栈是跟着线程走的——线程走了，栈就没了。所以编译器为每个这样的函数生成一个**状态机类**（`SuspendLambda`，kotlin-stdlib），把函数"拍扁"成它（教学简化版，真实字节码丑十倍但逻辑一致）：
+
+```kotlin
+class LoadPageStateMachine(completion: Continuation<Page>) : ContinuationImpl(completion) {
+    var label = 0            // 进度书签：执行到第几个挂起点
+    var user: User? = null   // 局部变量提升为字段——这就是"存档内容"
+    var feed: Feed? = null
+
+    override fun invokeSuspend(result: Result<Any?>): Any? = when (label) {
+        0 -> {                                   // 第一次进来
+            label = 1                            // 先写书签
+            val r = fetchUser(this)              // 把自己当 Continuation 传下去
+            if (r == COROUTINE_SUSPENDED) r      // 真挂起：返回哨兵，向上传
+            else { user = r as User; invokeSuspend(result) }   // 没挂起：原地继续
+        }
+        1 -> {                                   // 从挂起点 1 读档回来
+            user = result.getOrThrow() as User   // 取回上次的结果
+            label = 2
+            val r = fetchFeed(user!!, this)
+            if (r == COROUTINE_SUSPENDED) r
+            else { feed = r as Feed; invokeSuspend(result) }
+        }
+        else -> render(feed!!)                   // 从挂起点 2 回来，收尾
+    }
+}
+```
+
+三个要害，全部对应 L1 的画面：
+
+1. **`label` 就是书签。** 恢复时调度器最终调到 `BaseContinuationImpl.resumeWith()`（kotlin-stdlib），它转调 `invokeSuspend`，`label` 告诉函数从哪一行继续——这就是"读档定位"。
+2. **局部变量住在状态机对象的字段里，不住在线程栈上。** 对象在堆上，线程走不走它都在——这就是"存档挂在游戏上，不挂在游戏机上"。
+3. **状态机把自己（this）当作 Continuation 传给下一个挂起函数。** 下一个函数挂起时也往"它"里面恢复——挂起链就是这样串起来的。
+
+**现在，"为什么 suspend 只能在协程或其他 suspend 函数里调用"不再需要背诵。** 调用 suspend 函数必须递一个 Continuation 进去。你的 Continuation 从哪来？要么你是 suspend 函数（编译器塞给你），要么你是协程构建器——`launch`/`async`/`runBlocking` 会调用 `startCoroutine`（kotlin.coroutines）亲手造出第一条 Continuation。顺着任何一条 suspend 调用链向上追，终点一定是某个构建器。**构建器是"普通世界"和"挂起世界"的边界，这不是语法限制，是因果链。**
+
+最后一句设计哲学，理解 Kotlin 协程的立身之本：给 JVM 加"可暂停的计算"有两条路线——Project Loom 选择在 JVM 层面做（虚拟线程，运行时保存/恢复栈），Kotlin 选择在编译器层面做（CPS 变换，把栈搬进堆上的对象）。前者要新版 JVM 配合，后者纯编译器魔法，所以同一套协程模型能跑在 Android 的老 ART、Kotlin/Native、Kotlin/JS 上。你现在写的每一行 suspend，都是这个选择的受益者。
 :::
 
 ::: myth
 **"delay 就是 sleep 的协程版。"**
 
-delay 挂起让出线程，sleep 抱着线程死等。一个释放资源，一个占着资源——1000 个协程同时 delay 只要几个线程，1000 个线程同时 sleep 需要 1000 个线程。
+这是流传最广、危害最大的一句错话，实验见真章：
+
+```kotlin
+// 实验 A：1000 个 delay
+fun main() = runBlocking {
+    repeat(1000) { launch { delay(5000) } }
+    println("1000 个协程全部启动")   // 秒出，线程数毫无波澜
+}
+
+// 实验 B：1000 个 sleep（别轻易跑）
+fun main() {
+    repeat(1000) { thread { Thread.sleep(5000) } }   // 约 1GB 栈空间起步
+}
+```
+
+数字说明一切：delay 期间，一个协程只是堆上的一个状态机对象，KB 级；sleep 的线程是操作系统调度的执行流，默认约 1MB 栈。**一个是存档，一个是活人。** 把 delay 当 sleep 理解，你就永远算不清"为什么协程能开十万、线程开一万就炸"这笔账。
 :::
 
 ::: interview
 **开场问法**："协程的挂起和线程阻塞有什么区别？"
 
-**追问链**：挂起后线程干嘛去了 → 恢复时怎么知道从哪行继续 → 状态机存在哪 → suspend 编译后变成什么。
+**追问链**（也是你的自检清单）：
 
-**理解式回答的特征**：能主动指出"suspend 函数不一定真挂起——没碰到真挂起点就是普通调用"。
+1. 挂起后线程干嘛去了？——回调度器，执行其他待调度的协程。
+2. 恢复时怎么知道从哪行继续？——状态机的 label 字段。
+3. 状态机存在哪？局部变量怎么办？——堆上的 Continuation 对象，局部变量是它的字段。
+4. suspend 编译后变成什么样？——多一个 Continuation 参数、返回值变 Any?、生成状态机类。
+5. suspend 函数一定会挂起吗？——不一定，没碰到真挂起点就是普通调用。
+
+**两类回答的分水岭**：背书式回答止步于"挂起是非阻塞的、轻量的"——五个追问一个都接不住。理解式回答的特征：能从存档/读档一路讲到 CPS 和状态机，并且主动补出第 5 条（多数人背不出来这一条），顺带提醒"恢复后可能换了线程"。
 :::
 
 ## 动手跑一下
 
+下面这段就是 L2 的演示代码，可以直接改数字、加协程，观察输出顺序的变化（比如把 B 的 delay 改成 1500，猜猜谁先恢复）：
+
 <div class="kotlin-playground">
 <pre><code class="kotlin">import kotlinx.coroutines.*
 fun main() = runBlocking {
-    println("协程开始，线程：" + Thread.currentThread().name)
-    delay(1000)  // 挂起点：这里线程被释放，不是傻等
-    println("一秒后恢复，线程：" + Thread.currentThread().name)
+    launch {
+        println("A：开始 @ " + Thread.currentThread().name)
+        delay(1000)
+        println("A：恢复 @ " + Thread.currentThread().name)
+    }
+    launch {
+        println("B：开始 @ " + Thread.currentThread().name)
+        delay(500)
+        println("B：恢复 @ " + Thread.currentThread().name)
+    }
+    println("main：两个协程都已发射，我继续干别的")
 }</code></pre>
 </div>
+
+---
+
+**本章小结**：挂起 = 存档（状态机对象）、放手（哨兵上传、线程释放）、走人（调度器持档待醒）。下一章要回答的问题是：当协程不止一个而是成百上千个，谁来管它们的生老病死、谁来保证"页面关了任务必须陪葬"？——结构化并发，Kotlin 协程的灵魂。
