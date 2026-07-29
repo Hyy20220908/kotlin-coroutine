@@ -105,6 +105,52 @@ fun <T> Flow<T>.flowOn(context: CoroutineContext): Flow<T> = channelFlow {
 
 `flowOn` 把 Flow 转成了 `channelFlow`：**上游在一个新协程（用你指定的调度器）里跑，通过 Channel 把值发给下游；下游在 collect 的协程里收值。** 上游的线程由 `flowOn` 的参数决定，下游的线程由 `collect` 的协程决定——这就是"flowOn 只改上游不改下游"的物理实现。Channel 在这里是"线程边界"的桥梁。
 
+<svg viewBox="0 0 800 360" xmlns="http://www.w3.org/2000/svg" style="max-width: 100%; height: auto; background: var(--vp-c-bg-soft); border-radius: 8px; padding: 16px;">
+  <defs>
+    <marker id="arrowhead9" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto">
+      <polygon points="0 0, 10 3, 0 6" fill="var(--vp-c-text-2)" />
+    </marker>
+  </defs>
+  
+  <text x="400" y="30" text-anchor="middle" font-size="16" font-weight="600" fill="var(--vp-c-text-1)">flowOn 的线程边界：只改上游</text>
+  
+  <!-- 上游 -->
+  <rect x="80" y="80" width="200" height="120" rx="8" fill="#10b981" opacity="0.15" stroke="#10b981" stroke-width="2"/>
+  <text x="180" y="105" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">上游（生产）</text>
+  <text x="180" y="125" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">flow { emit(...) }</text>
+  <text x="180" y="145" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">.map { ... }</text>
+  <rect x="100" y="165" width="160" height="25" rx="4" fill="#10b981" opacity="0.3"/>
+  <text x="180" y="182" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Dispatchers.IO (flowOn 指定)</text>
+  
+  <!-- Channel -->
+  <rect x="330" y="120" width="140" height="60" rx="8" fill="#f59e0b" opacity="0.15" stroke="#f59e0b" stroke-width="2"/>
+  <text x="400" y="145" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">Channel</text>
+  <text x="400" y="165" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">线程边界的桥梁</text>
+  
+  <!-- 下游 -->
+  <rect x="520" y="80" width="200" height="120" rx="8" fill="#8b5cf6" opacity="0.15" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="620" y="105" text-anchor="middle" font-size="13" font-weight="600" fill="var(--vp-c-text-1)">下游（消费）</text>
+  <text x="620" y="125" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">.collect { ... }</text>
+  <text x="620" y="145" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">更新 UI</text>
+  <rect x="540" y="165" width="160" height="25" rx="4" fill="#8b5cf6" opacity="0.3"/>
+  <text x="620" y="182" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Dispatchers.Main (collect 所在)</text>
+  
+  <!-- 箭头：上游 → Channel -->
+  <line x1="280" y1="150" x2="330" y2="150" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead9)"/>
+  <text x="305" y="140" text-anchor="middle" font-size="10" fill="var(--vp-c-text-2)">send()</text>
+  
+  <!-- 箭头：Channel → 下游 -->
+  <line x1="470" y1="150" x2="520" y2="150" stroke="var(--vp-c-text-2)" stroke-width="2" marker-end="url(#arrowhead9)"/>
+  <text x="495" y="140" text-anchor="middle" font-size="10" fill="var(--vp-c-text-2)">receive()</text>
+  
+  <!-- 关键说明 -->
+  <rect x="80" y="240" width="640" height="90" rx="8" fill="var(--vp-c-bg)" stroke="var(--vp-c-divider)" stroke-width="1.5"/>
+  <text x="400" y="265" text-anchor="middle" font-size="12" font-weight="600" fill="var(--vp-c-text-1)">flowOn(Dispatchers.IO) 的作用范围</text>
+  <text x="400" y="285" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">✅ 改变上游：flowOn 之前的代码在 IO 线程执行（生产、map 变换）</text>
+  <text x="400" y="305" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)">❌ 不改下游：flowOn 之后的 collect 仍在 Main 线程（UI 更新）</text>
+  <text x="400" y="322" text-anchor="middle" font-size="11" fill="var(--vp-c-text-2)" font-style="italic">Channel 是线程边界：上游 send，下游 receive，两边线程独立</text>
+</svg>
+
 **`flatMapMerge` 的并发合并。** `map` 是"一个值变一个值"，`flatMapMerge` 是"一个值变成一个 Flow，并发地合并多个 Flow"：
 
 ```kotlin
