@@ -82,7 +82,8 @@ export default defineConfig({
           { text: '第 11 章 并发安全', link: '/ch11-concurrency-safety' },
           { text: '第 12 章 Android 实战', link: '/ch12-android-practice' },
           { text: '第 13 章 测试、调试与性能', link: '/ch13-testing-debugging' },
-          { text: '第 14 章 高级专题', link: '/ch14-advanced' }
+          { text: '第 14 章 高级专题', link: '/ch14-advanced' },
+          { text: '第 15 章 综合实战：搜索页', link: '/ch15-search-page' }
         ]
       },
       {
