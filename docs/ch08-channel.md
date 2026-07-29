@@ -102,7 +102,7 @@ CSP 有一句纲领性的话，是理解 Channel 乃至所有并发设计的钥�
 <pre><code class="kotlin">import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.*
 fun main() = runBlocking {
-    val channel = Channel<Int>(capacity = 2)   // 容量 2 的传送带
+    val channel = Channel&lt;Int&gt;(capacity = 2)   // 容量 2 的传送带
     launch {   // 生产者：发得快
         repeat(6) {
             channel.send(it)

@@ -46,7 +46,8 @@ export default defineConfig({
       { text: '地基 (1-3)', link: '/ch01-why-coroutines' },
       { text: '结构 (4-7)', link: '/ch04-structured-concurrency' },
       { text: '通信 (8-10)', link: '/ch08-channel' },
-      { text: '实战与内功 (11-14)', link: '/ch11-concurrency-safety' }
+      { text: '实战与内功 (11-14)', link: '/ch11-concurrency-safety' },
+      { text: '附录', link: '/appendix-a-cheatsheet' }
     ],
 
     sidebar: [
@@ -82,6 +83,14 @@ export default defineConfig({
           { text: '第 12 章 Android 实战', link: '/ch12-android-practice' },
           { text: '第 13 章 测试、调试与性能', link: '/ch13-testing-debugging' },
           { text: '第 14 章 高级专题', link: '/ch14-advanced' }
+        ]
+      },
+      {
+        text: '附录',
+        items: [
+          { text: 'A · 速查表', link: '/appendix-a-cheatsheet' },
+          { text: 'B · 源码导航图', link: '/appendix-b-source-map' },
+          { text: 'C · 版本变迁', link: '/appendix-c-history' }
         ]
       }
     ],
